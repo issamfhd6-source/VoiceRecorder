@@ -53,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private var previousStatus: RecorderStatus = RecorderStatus.IDLE
     private var shakeDetector: ShakeDetector? = null
     private var lastBackMs = 0L
+    private var uiReady = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -67,70 +68,90 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+        try {
+            setContentView(R.layout.activity_main)
 
-        tvStatus = findViewById(R.id.tvStatus)
-        tvTimer = findViewById(R.id.tvTimer)
-        tvConfigSummary = findViewById(R.id.tvConfigSummary)
-        btnRecordStop = findViewById(R.id.btnRecordStop)
-        btnPauseResume = findViewById(R.id.btnPauseResume)
-        tvEmpty = findViewById(R.id.tvEmpty)
+            tvStatus = findViewById(R.id.tvStatus)
+            tvTimer = findViewById(R.id.tvTimer)
+            tvConfigSummary = findViewById(R.id.tvConfigSummary)
+            btnRecordStop = findViewById(R.id.btnRecordStop)
+            btnPauseResume = findViewById(R.id.btnPauseResume)
+            tvEmpty = findViewById(R.id.tvEmpty)
 
-        adapter = RecordingsAdapter()
-        findViewById<ListView>(R.id.lvRecordings).adapter = adapter
+            adapter = RecordingsAdapter()
+            findViewById<ListView>(R.id.lvRecordings).adapter = adapter
 
-        btnRecordStop.setOnClickListener {
-            if (RecordingState.isActive()) {
-                RecordingService.sendCommand(this, RecordingService.ACTION_STOP)
-            } else {
-                requestPermissionsAndStart()
-            }
-        }
-        btnPauseResume.setOnClickListener {
-            RecordingService.sendCommand(this, RecordingService.ACTION_PAUSE_RESUME)
-        }
-        findViewById<MaterialButton>(R.id.btnSettings).setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        }
-        findViewById<MaterialButton>(R.id.btnExit).setOnClickListener {
-            finishAffinity()
-        }
-
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastBackMs < 2000L) {
-                    finishAffinity()
+            btnRecordStop.setOnClickListener {
+                if (RecordingState.isActive()) {
+                    RecordingService.sendCommand(this, RecordingService.ACTION_STOP)
                 } else {
-                    lastBackMs = now
-                    Toast.makeText(this@MainActivity, "اضغط رجوع مرة أخرى للخروج", Toast.LENGTH_SHORT).show()
+                    requestPermissionsAndStart()
                 }
             }
-        })
+            btnPauseResume.setOnClickListener {
+                RecordingService.sendCommand(this, RecordingService.ACTION_PAUSE_RESUME)
+            }
+            findViewById<MaterialButton>(R.id.btnSettings).setOnClickListener {
+                startActivity(Intent(this, SettingsActivity::class.java))
+            }
+            findViewById<MaterialButton>(R.id.btnExit).setOnClickListener {
+                finishAffinity()
+            }
 
-        observeState()
+            onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastBackMs < 2000L) {
+                        finishAffinity()
+                    } else {
+                        lastBackMs = now
+                        Toast.makeText(this@MainActivity, "اضغط رجوع مرة أخرى للخروج", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            })
 
-        if (intent?.action == "com.example.voicerecorder.ACTION_QUICK_START") {
-            intent.action = null
-            if (!RecordingState.isActive()) requestPermissionsAndStart()
+            uiReady = true
+            observeState()
+
+            if (intent?.action == "com.example.voicerecorder.ACTION_QUICK_START") {
+                intent.action = null
+                if (!RecordingState.isActive()) requestPermissionsAndStart()
+            }
+        } catch (e: Throwable) {
+            showCrashScreen(e)
         }
     }
 
     override fun onResume() {
         super.onResume()
-        updateConfigSummary()
-        loadRecordings()
-        if (Prefs.isShakeEnabled(this)) {
-            shakeDetector = ShakeDetector(this) {
-                runOnUiThread {
-                    if (RecordingState.isActive()) {
-                        RecordingService.sendCommand(this, RecordingService.ACTION_STOP)
-                    } else {
-                        requestPermissionsAndStart()
+        if (!uiReady) return
+        try {
+            updateConfigSummary()
+            loadRecordings()
+            if (Prefs.isShakeEnabled(this)) {
+                shakeDetector = ShakeDetector(this) {
+                    runOnUiThread {
+                        if (RecordingState.isActive()) {
+                            RecordingService.sendCommand(this, RecordingService.ACTION_STOP)
+                        } else {
+                            requestPermissionsAndStart()
+                        }
                     }
-                }
-            }.also { it.start(Prefs.getShakeSensitivity(this)) }
+                }.also { it.start(Prefs.getShakeSensitivity(this)) }
+            }
+        } catch (e: Throwable) {
+            showCrashScreen(e)
         }
+    }
+
+    private fun showCrashScreen(e: Throwable) {
+        val tv = TextView(this).apply {
+            text = "${e.javaClass.simpleName}: ${e.message}\n\n${e.stackTraceToString().take(1500)}"
+            textSize = 12f
+            setPadding(32, 80, 32, 32)
+            setTextIsSelectable(true)
+        }
+        setContentView(tv)
     }
 
     override fun onPause() {
