@@ -18,12 +18,29 @@ jobs:
 
       - name: Unzip project archive
         run: |
-          if [ -f "VoiceRecorder_GitHubActions_Signed.zip" ]; then
-            unzip -o VoiceRecorder_GitHubActions_Signed.zip -x ".github/*"
-          elif [ -f "VoiceRecorder_Android_GitHubActions.zip" ]; then
-            unzip -o VoiceRecorder_Android_GitHubActions.zip -x ".github/*"
+          if [ -f "settings.gradle.kts" ] && [ -f "app/build.gradle.kts" ]; then
+            echo "Project files already extracted at root. Skipping unzip."
+            exit 0
+          fi
+
+          ZIP_FILE=""
+          for candidate in VoiceRecorder_GitHubActions_Signed.zip VoiceRecorder_GitHubActions_Ready.zip VoiceRecorder_Android_GitHubActions.zip; do
+            if [ -f "$candidate" ]; then
+              ZIP_FILE="$candidate"
+              break
+            fi
+          done
+
+          if [ -z "$ZIP_FILE" ]; then
+            ZIP_FILE=$(find . -maxdepth 2 -type f -iname "*.zip" ! -iname "*keystore*" ! -iname "*backup*" | head -n 1 || true)
+          fi
+
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Unzipping: $ZIP_FILE"
+            unzip -o "$ZIP_FILE" -x ".github/*"
           else
-            echo "::error::Project zip file not found in repository root!"
+            echo "::error::No project zip or Gradle files found! Current directory contents:"
+            ls -la
             exit 1
           fi
 
